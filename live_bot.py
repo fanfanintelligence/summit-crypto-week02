@@ -50,6 +50,9 @@ DRIFT_BPS = 12.0         # early replace when mid moved this far from quote time
 POLL_SEC = 20
 # min quantity per instrument so orders are never refused as dust
 MIN_QTY = {"BTC-USD": 0.00006, "ETH-USD": 0.002, "SOL-USD": 0.05}
+# per-order volume cap: predicted.gg refuses more than ~10% of trailing-minute volume;
+# these are safely under the observed touch sizes so legs just refill next cycle.
+CAP_QTY = {"BTC-USD": 0.25, "ETH-USD": 0.35, "SOL-USD": 6.0}
 # price increment from the predicted.gg instruments table
 PRICE_INC = {"BTC-USD": 0.1, "ETH-USD": 0.01, "SOL-USD": 0.01}
 
@@ -277,7 +280,7 @@ class Bot:
             sides = self.legs.setdefault(sym, {"buy": None, "sell": None})
             price_inc = PRICE_INC.get(sym, 0.01)
             notional = equity * EQUITY_FRAC
-            qty = max(MIN_QTY.get(sym, 0.0), notional / mid)
+            qty = min(CAP_QTY.get(sym, 1e9), max(MIN_QTY.get(sym, 0.0), notional / mid))
 
             # --- sell leg: re-price off the actual fill (stale-entry trap fix) ---
             sell = sides.get("sell")
