@@ -161,10 +161,12 @@ class Bot:
             self.day_start_equity = float(doc.get("day_start_equity", 0.0))
             self.stop_buys = bool(doc.get("stop_buys", False))
             for sym, side_legs in (doc.get("legs") or {}).items():
-                self.legs[sym] = {
-                    side: (Leg(**leg) if leg else None)
-                    for side, leg in side_legs.items()
-                }
+                sides = self.legs.setdefault(sym, {})
+                for side, leg in side_legs.items():
+                    if side in ("buy", "sell"):
+                        sides[side] = (Leg(**leg) if leg else None)
+                    else:
+                        sides[side] = leg  # scalar extras such as entry_seed
 
     def save(self) -> None:
         self.state_dir.mkdir(parents=True, exist_ok=True)
@@ -174,7 +176,10 @@ class Bot:
             "day_start_equity": self.day_start_equity,
             "stop_buys": self.stop_buys,
             "legs": {
-                sym: {side: (vars(lg) if lg else None) for side, lg in sides.items()}
+                sym: {
+                    side: (lg.__dict__ if side in ("buy", "sell") and lg is not None else lg)
+                    for side, lg in sides.items()
+                }
                 for sym, sides in self.legs.items()
             },
             "saved_at": now_iso(),
@@ -294,7 +299,9 @@ class Bot:
                 else:
                     bid = mid * (1 - 0.0002)
                     want = max(sell.entry * (1 + SELL_OFFSET_BPS / 1e4), mid * (1 + 2e-4))
-                    stale = time.time() - sell.placed_at > REPLACE_SEC or want < sell.price - price_inc
+                    stale = (time.time() - sell.placed_at > 3 * REPLACE_SEC
+                             or want > sell.price + price_inc
+                             or want < sell.price - 4 * price_inc)
                     want_px = max(want, bid + price_inc)
                     if stale:
                         self.cancel(sell, "reprice")
